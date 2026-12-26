@@ -170,6 +170,7 @@ export class TripsService {
       fromStatus: OrderStatus;
       toStatus: OrderStatus;
       version: number;
+      reason: string;
     }> = [];
 
     const updated = await this.prisma.$transaction(
@@ -257,13 +258,14 @@ export class TripsService {
               where: { id: order.id },
               data: { status: OrderStatus.IN_TRANSIT, version: { increment: 1 } },
             });
+            const inTransitReason = `Chuyến ${trip.code} đã bắt đầu vận chuyển`;
             await tx.orderStatusHistory.create({
               data: {
                 orderId: order.id,
                 changedById: user.id,
                 fromStatus: order.status,
                 toStatus: OrderStatus.IN_TRANSIT,
-                reason: `Chuyến ${trip.code} đã bắt đầu vận chuyển`,
+                reason: inTransitReason,
               },
             });
             orderEvents.push({
@@ -272,6 +274,7 @@ export class TripsService {
               fromStatus: order.status,
               toStatus: OrderStatus.IN_TRANSIT,
               version: changed.version,
+              reason: inTransitReason,
             });
           }
         }
@@ -408,6 +411,47 @@ export class TripsService {
           });
         }
 
+        if (dto.status === TripStatus.CANCELLED) {
+          const manifest = await tx.manifest.findUnique({
+            where: { tripId: trip.id },
+            include: {
+              items: { include: { package: { include: { order: true } } } },
+            },
+          });
+          if (manifest && manifest.items.length > 0) {
+            const orders = new Map(
+              manifest.items.map((item) => [item.package.order.id, item.package.order] as const),
+            );
+            const revertReason = dto.note
+              ? `Chuyến ${trip.code} bị hủy (${dto.note}), đơn quay về trạng thái đã tiếp nhận`
+              : `Chuyến ${trip.code} bị hủy, đơn quay về trạng thái đã tiếp nhận`;
+            for (const order of orders.values()) {
+              if (order.status !== OrderStatus.WAITING_FOR_DISPATCH) continue;
+              const changed = await tx.order.update({
+                where: { id: order.id },
+                data: { status: OrderStatus.RECEIVED, version: { increment: 1 } },
+              });
+              await tx.orderStatusHistory.create({
+                data: {
+                  orderId: order.id,
+                  changedById: user.id,
+                  fromStatus: OrderStatus.WAITING_FOR_DISPATCH,
+                  toStatus: OrderStatus.RECEIVED,
+                  reason: revertReason,
+                },
+              });
+              orderEvents.push({
+                id: order.id,
+                trackingCode: order.trackingCode,
+                fromStatus: OrderStatus.WAITING_FOR_DISPATCH,
+                toStatus: OrderStatus.RECEIVED,
+                version: changed.version,
+                reason: revertReason,
+              });
+            }
+          }
+        }
+
         return updatedTrip;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -427,7 +471,7 @@ export class TripsService {
         fromStatus: order.fromStatus,
         toStatus: order.toStatus,
         actorId: user.id,
-        reason: `Chuyến ${updated.code} đã xuất bến`,
+        reason: order.reason,
       }, order.version);
     }
 
