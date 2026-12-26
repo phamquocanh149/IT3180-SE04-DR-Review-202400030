@@ -103,22 +103,26 @@ export class TripsService {
           const estimatedArrival =
             arrival ??
             new Date(departure.getTime() + route.estimatedDurationMinutes * 60 * 1000);
-          const assignmentConflict = await tx.trip.count({
+          const candidateTrips = await tx.trip.findMany({
             where: {
               status: { in: ACTIVE_TRIP_STATUSES },
               OR: [{ vehicleId: vehicle.id }, { driverId: driver.id }],
-              AND: [
-                { plannedDepartureAt: { lt: estimatedArrival } },
-                {
-                  OR: [
-                    { plannedArrivalAt: null },
-                    { plannedArrivalAt: { gt: departure } },
-                  ],
-                },
-              ],
+              plannedDepartureAt: { lt: estimatedArrival },
+            },
+            include: {
+              route: { select: { estimatedDurationMinutes: true } },
             },
           });
-          if (assignmentConflict > 0) {
+          const hasConflict = candidateTrips.some((existing) => {
+            const existingArrival =
+              existing.plannedArrivalAt ??
+              new Date(
+                existing.plannedDepartureAt.getTime() +
+                  existing.route.estimatedDurationMinutes * 60 * 1000,
+              );
+            return existingArrival > departure;
+          });
+          if (hasConflict) {
             throw ApiException.conflict(
               'TRIP_ASSIGNMENT_CONFLICT',
               'Xe hoặc tài xế đang được phân công vào một chuyến có lịch trùng',
