@@ -73,7 +73,7 @@ Client gửi email/số điện thoại và mật khẩu tới `POST /auth/login
 
 CUSTOMER lấy báo giá bằng tuyến, khối lượng, dịch vụ và COD (`POST /pricing/quotes`), sau đó gửi `POST /orders`. Backend tính lại giá từ bảng giá có hiệu lực, không tin tổng tiền do client gửi. Đơn được tạo ở trạng thái `PENDING_RECEIPT` và phát `order:status_changed` tới room liên quan.
 
-Quy tắc tính tạm dùng để các bên tích hợp nhất quán: `weightKg = weightGrams / 1000`; `weightFee = ceil(weightKg * pricePerKgVnd)`; `subTotal = baseFeeVnd + weightFee`; nếu EXPRESS thì `expressFee = ceil(subTotal * (expressMultiplier - 1))`, nếu STANDARD thì bằng 0; nếu COD dương thì cộng `codFeeVnd`, ngược lại bằng 0. `totalVnd` là tổng các khoản trên. Chỉ dùng một price rule đang hoạt động, đúng tuyến và có hiệu lực tại thời điểm tạo báo giá; nếu không có hoặc có nhiều rule phù hợp, trả `409 CONFLICT` để xử lý dữ liệu bảng giá. Đây là công thức đề xuất, chưa phải quyết định nghiệp vụ của cả nhóm.
+Quy tắc tính hiện thực tại `PricingService.calculate`: `weightFee = ceil(weightGrams / 1000) * pricePerKgVnd`; `subTotal = baseFeeVnd + weightFee`; nếu EXPRESS thì `expressFee = max(0, round(subTotal * (expressMultiplier - 1)))`, nếu STANDARD thì bằng 0; nếu COD dương thì cộng `codFeeVnd`, ngược lại bằng 0. `totalVnd` là tổng các khoản trên. Chỉ dùng một price rule đang hoạt động, đúng tuyến và có hiệu lực tại thời điểm tạo báo giá; nếu không có rule phù hợp trả `422 PRICE_RULE_NOT_FOUND`.
 
 `Idempotency-Key` (UUID do client tạo) được đề xuất cho thao tác tạo đơn, xác nhận tiếp nhận/giao hàng, tạo đối soát và các thao tác POST có thể bị gửi lại do timeout. Server lưu key theo actor + operation; với request public chưa có actor thì key được scope theo operation. Cùng key và request hash trả lại kết quả ban đầu; payload khác nhau với cùng key trả `409 CONFLICT`. Thời hạn lưu key đề xuất là 24 giờ.
 
@@ -96,7 +96,7 @@ Người nhận ra quầy bến nhận. STAFF bấm bắt đầu trả hàng (`A
 | `PENDING_RECEIPT` | `RECEIVED` | STAFF được phân công xác nhận cân/nhận tại bến gửi |
 | `PENDING_RECEIPT` | `CANCELLED` | CUSTOMER chủ đơn hoặc MANAGER hủy; lưu actor và lý do |
 | `RECEIVED` | `WAITING_FOR_DISPATCH` | Đã cân, có tuyến và bến đích hợp lệ |
-| `RECEIVED`, `WAITING_FOR_DISPATCH` | `CANCELLED` | MANAGER hủy trước khi đơn vào chuyến đã xuất bến |
+| `RECEIVED` | `CANCELLED` | MANAGER hủy đơn khi chưa xếp chuyến (đơn đang ở `WAITING_FOR_DISPATCH` cần gỡ khỏi phiếu kê hoặc hủy chuyến về `RECEIVED` trước khi hủy đơn) |
 | `WAITING_FOR_DISPATCH` | `IN_TRANSIT` | Đơn nằm trong manifest của chuyến; kiện đã LOADED; chuyến xuất bến hợp lệ |
 | `IN_TRANSIT` | `AT_DESTINATION` | Chuyến đến bến đích và kiện được xác nhận dỡ |
 | `AT_DESTINATION` | `OUT_FOR_DELIVERY` | STAFF bắt đầu trả hàng tại quầy bến nhận |
