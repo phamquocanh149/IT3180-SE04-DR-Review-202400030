@@ -3,6 +3,8 @@ name: Backend CI
 on:
   push:
     branches:
+      - main
+      - develop
       - feature/sprint2-bo2-backend
       - feature/tv8-delivery-cod-stats
     paths:
