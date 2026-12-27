@@ -25,7 +25,7 @@ describe('CodService', () => {
       trip: { findUnique: jest.fn(), update: jest.fn() },
       codTransaction: { findMany: jest.fn(), updateMany: jest.fn() },
       codReconciliation: { create: jest.fn() },
-      codReconciliationItem: { createMany: jest.fn() },
+      codReconciliationItem: { createMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
     };
     prisma = {
       codTransaction: { findMany: jest.fn(), count: jest.fn() },
@@ -221,6 +221,83 @@ describe('CodService', () => {
       );
 
       expect(realtime.emitToTrip).not.toHaveBeenCalled();
+    });
+
+    it('rejects mismatched COD reconciliation when note is missing or whitespace', async () => {
+      tx.trip.findUnique.mockResolvedValue({ id: TRIP_ID, version: 2 });
+      tx.codTransaction.findMany.mockResolvedValue([{ id: TX_1, amountVnd: 450000 }]);
+
+      await expect(
+        service.createReconciliation(
+          { tripId: TRIP_ID, transactionIds: [TX_1], countedAmountVnd: 400000 },
+          managerUser,
+          IDEM_KEY,
+        ),
+      ).rejects.toMatchObject({ code: 'COD_MISMATCH_NOTE_REQUIRED' });
+
+      await expect(
+        service.createReconciliation(
+          { tripId: TRIP_ID, transactionIds: [TX_1], countedAmountVnd: 400000, note: '   ' },
+          managerUser,
+          IDEM_KEY,
+        ),
+      ).rejects.toMatchObject({ code: 'COD_MISMATCH_NOTE_REQUIRED' });
+
+      expect(tx.codReconciliation.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects creating a second MISMATCH_PENDING_REVIEW reconciliation on the same transaction', async () => {
+      tx.trip.findUnique.mockResolvedValue({ id: TRIP_ID, version: 2 });
+      tx.codTransaction.findMany.mockResolvedValue([{ id: TX_1, amountVnd: 450000 }]);
+      tx.codReconciliationItem.findFirst.mockResolvedValue({
+        id: 'item-existing',
+        reconciliationId: 'rec-open-1',
+        transactionId: TX_1,
+      });
+
+      await expect(
+        service.createReconciliation(
+          {
+            tripId: TRIP_ID,
+            transactionIds: [TX_1],
+            countedAmountVnd: 380000,
+            note: 'Doi soat lech lan 2 cung giao dich',
+          },
+          managerUser,
+          IDEM_KEY,
+        ),
+      ).rejects.toMatchObject({ code: 'COD_MISMATCH_ALREADY_PENDING' });
+
+      expect(tx.codReconciliation.create).not.toHaveBeenCalled();
+    });
+
+    it('still allows MATCHED reconciliation without note even if an earlier mismatch exists', async () => {
+      tx.trip.findUnique.mockResolvedValue({ id: TRIP_ID, version: 2 });
+      tx.codTransaction.findMany.mockResolvedValue([{ id: TX_1, amountVnd: 450000 }]);
+      tx.codReconciliationItem.findFirst.mockResolvedValue({
+        id: 'item-existing',
+        reconciliationId: 'rec-open-1',
+        transactionId: TX_1,
+      });
+      tx.codReconciliation.create.mockResolvedValue({
+        id: 'recon-matched',
+        tripId: TRIP_ID,
+        expectedAmountVnd: 450000,
+        countedAmountVnd: 450000,
+        differenceVnd: 0,
+        status: CodReconciliationStatus.MATCHED,
+        createdAt: new Date('2026-12-26T20:15:00Z'),
+      });
+      tx.trip.update.mockResolvedValue({ id: TRIP_ID, version: 3 });
+
+      const res = await service.createReconciliation(
+        { tripId: TRIP_ID, transactionIds: [TX_1], countedAmountVnd: 450000 },
+        managerUser,
+        IDEM_KEY,
+      );
+
+      expect(res.status).toBe(CodReconciliationStatus.MATCHED);
+      expect(tx.codTransaction.updateMany).toHaveBeenCalled();
     });
   });
 });

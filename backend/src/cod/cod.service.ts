@@ -152,10 +152,34 @@ export class CodService {
 
         const expectedAmountVnd = transactions.reduce((sum, item) => sum + item.amountVnd, 0);
         const differenceVnd = dto.countedAmountVnd - expectedAmountVnd;
+        const normalizedNote = dto.note?.trim() || undefined;
+        if (differenceVnd !== 0 && !normalizedNote) {
+          throw ApiException.badRequest(
+            'COD_MISMATCH_NOTE_REQUIRED',
+            'Bắt buộc nhập ghi chú lý do khi số tiền thực đếm lệch số tiền dự kiến',
+          );
+        }
+
         const status =
           differenceVnd === 0
             ? CodReconciliationStatus.MATCHED
             : CodReconciliationStatus.MISMATCH_PENDING_REVIEW;
+
+        if (status === CodReconciliationStatus.MISMATCH_PENDING_REVIEW) {
+          const openMismatch = await tx.codReconciliationItem.findFirst({
+            where: {
+              transactionId: { in: dto.transactionIds },
+              reconciliation: { status: CodReconciliationStatus.MISMATCH_PENDING_REVIEW },
+            },
+            select: { reconciliationId: true, transactionId: true },
+          });
+          if (openMismatch) {
+            throw ApiException.conflict(
+              'COD_MISMATCH_ALREADY_PENDING',
+              'Giao dịch COD đã có phiếu đối soát lệch đang chờ xử lý, không thể tạo thêm phiếu lệch trùng lặp',
+            );
+          }
+        }
 
         const reconciliation = await tx.codReconciliation.create({
           data: {
@@ -165,7 +189,7 @@ export class CodService {
             countedAmountVnd: dto.countedAmountVnd,
             differenceVnd,
             status,
-            note: dto.note,
+            note: normalizedNote,
           },
         });
 
