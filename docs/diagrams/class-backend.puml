@@ -88,7 +88,7 @@ package "trips & manifest" {
     +list(user, query)
     +get(user, id)
     +create(user, dto, key)
-    +updateStatus(user, id, dto, key)
+    +updateStatus(user, id, dto)
   }
   class ManifestController <<controller>>
   class ManifestService <<service>> {
@@ -134,7 +134,9 @@ package "notifications & realtime" {
     +markRead(user, id)
   }
   class RealtimeGateway <<gateway>> {
+    +afterInit(server)
     +handleConnection(socket)
+    -authenticate(socket)
     +joinRoom(socket, payload)
     +leaveRoom(socket, payload)
     +emitToUser(userId, event, data)

@@ -208,7 +208,7 @@ export class OrdersService {
   // ------------------------------------------------------- tiếp nhận tại quầy
 
   async receive(orderId: string, dto: OrderReceiptDto, user: User, key: string | undefined) {
-    const result = await this.idempotency.execute(
+    const { data: result, replayed } = await this.idempotency.executeWithMeta(
       user.id,
       `POST:/orders/${orderId}/receipt`,
       key,
@@ -286,14 +286,16 @@ export class OrdersService {
       },
     );
 
-    this.afterStatusChange(result, OrderStatus.PENDING_RECEIPT, user.id);
+    if (!replayed) {
+      this.afterStatusChange(result, OrderStatus.PENDING_RECEIPT, user.id);
+    }
     return result.order;
   }
 
   // ------------------------------------------------------------------ hủy đơn
 
   async cancel(orderId: string, dto: CancelOrderDto, user: User, key: string | undefined) {
-    const result = await this.idempotency.execute(
+    const { data: result, replayed } = await this.idempotency.executeWithMeta(
       user.id,
       `POST:/orders/${orderId}/cancel`,
       key,
@@ -344,7 +346,9 @@ export class OrdersService {
       },
     );
 
-    this.afterStatusChange(result, result.fromStatus, user.id);
+    if (!replayed) {
+      this.afterStatusChange(result, result.fromStatus, user.id);
+    }
     return result.order;
   }
 

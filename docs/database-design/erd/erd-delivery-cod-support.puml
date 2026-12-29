@@ -78,7 +78,7 @@ entity "notifications\n<size:10><i>Thông báo</i></size>" as notifications {
   title <color:#B00>*</color> : varchar
   body <color:#B00>*</color> : varchar
   resource_type : varchar
-  resource_id : varchar
+  resource_id : uuid
   read_at : timestamptz
   created_at <color:#B00>*</color> : timestamptz
 }

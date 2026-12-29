@@ -28,7 +28,6 @@ AdminUsers --> Web
 Customer --> API : HTTPS JSON
 Web --> API : HTTPS JSON
 Customer <--> Realtime : Socket.IO
-Web <--> Realtime : Socket.IO
 API --> Auth
 API --> Modules
 Realtime --> Auth : validate access token
@@ -36,7 +35,7 @@ Modules --> DB : read/write
 API --> DB : Prisma
 API --> Storage : presigned upload metadata
 Web --> Storage : upload via presigned URL
-Realtime --> Modules : publish domain events
+Modules --> Realtime : emit domain events
 
 note bottom of DB
 Client không truy cập trực tiếp CSDL.

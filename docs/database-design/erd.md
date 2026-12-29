@@ -363,7 +363,7 @@ erDiagram
     varchar title
     varchar body
     varchar resource_type "null"
-    varchar resource_id "null"
+    uuid resource_id "null"
     timestamptz read_at "null"
     timestamptz created_at
   }
@@ -445,7 +445,7 @@ erDiagram
 - Khóa chính UUID; tên bảng, tên cột `snake_case`.
 - Tiền lưu số nguyên VND (`*_vnd`); khối lượng lưu gram (`weight_grams`).
 - Thời gian kiểu `timestamptz`; xóa mềm bằng `deleted_at` ở `users` và các bảng danh mục.
-- `version` là khóa lạc quan cho `orders`, `trips`, `manifests`.
+- `version` ở `orders`, `trips`, `manifests` tăng `+1` theo mỗi lần chuyển trạng thái để phục vụ thứ tự sự kiện realtime (tính toàn vẹn đồng thời hiện dựa trên transaction mức cô lập `Serializable`, chưa kiểm tra `where: { version }`).
 - Duy nhất ghép: `manifest_items (manifest_id, package_id)`, `cod_reconciliation_items (reconciliation_id, transaction_id)`, `idempotency_records (actor_id, operation, key)`.
 
 ## Cập nhật sơ đồ

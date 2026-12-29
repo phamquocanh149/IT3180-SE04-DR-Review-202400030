@@ -88,7 +88,7 @@ export class ManifestService {
 
     // Chỉ có giá trị khi thao tác chạy thật (không có khi trả lại kết quả idempotency đã lưu).
     const pending: { orderEvent?: { orderId: string; trackingCode: string; version: number } } = {};
-    const result = await this.idempotency.execute(
+    const { data: result, replayed } = await this.idempotency.executeWithMeta(
       user.id,
       `POST:/trips/${tripId}/manifest/items`,
       idempotencyKey,
@@ -218,27 +218,29 @@ export class ManifestService {
       },
     );
 
-    this.realtime.emitToTrip(
-      tripId,
-      'manifest:updated',
-      {
+    if (!replayed) {
+      this.realtime.emitToTrip(
         tripId,
-        manifestId: result.manifestId,
-        addedCount: result.addedCount,
-      },
-      result.resourceVersion,
-    );
-    // Trang Chi tiết đơn của khách chỉ nghe order:status_changed (BUG-TRK-002).
-    const { orderEvent } = pending;
-    if (orderEvent) {
-      this.realtime.emitToOrder(orderEvent.orderId, 'order:status_changed', {
-        orderId: orderEvent.orderId,
-        trackingCode: orderEvent.trackingCode,
-        fromStatus: OrderStatus.RECEIVED,
-        toStatus: OrderStatus.WAITING_FOR_DISPATCH,
-        actorId: user.id,
-        reason: 'Thêm kiện hàng vào manifest chuyến xe',
-      }, orderEvent.version);
+        'manifest:updated',
+        {
+          tripId,
+          manifestId: result.manifestId,
+          addedCount: result.addedCount,
+        },
+        result.resourceVersion,
+      );
+      // Trang Chi tiết đơn của khách chỉ nghe order:status_changed (BUG-TRK-002).
+      const { orderEvent } = pending;
+      if (orderEvent) {
+        this.realtime.emitToOrder(orderEvent.orderId, 'order:status_changed', {
+          orderId: orderEvent.orderId,
+          trackingCode: orderEvent.trackingCode,
+          fromStatus: OrderStatus.RECEIVED,
+          toStatus: OrderStatus.WAITING_FOR_DISPATCH,
+          actorId: user.id,
+          reason: 'Thêm kiện hàng vào manifest chuyến xe',
+        }, orderEvent.version);
+      }
     }
     return result;
   }

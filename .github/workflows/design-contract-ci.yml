@@ -3,6 +3,8 @@ name: Design Contract CI
 on:
   push:
     branches:
+      - main
+      - develop
       - feature/sprint2-bo2-backend
     paths:
       - "docs/**"

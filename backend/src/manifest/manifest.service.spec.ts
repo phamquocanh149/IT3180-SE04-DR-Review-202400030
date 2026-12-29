@@ -34,7 +34,7 @@ describe('ManifestService – sự kiện realtime cho trang Chi tiết đơn (B
   let service: ManifestService;
   let prisma: any;
   let tx: any;
-  let idempotency: { execute: jest.Mock };
+  let idempotency: { execute: jest.Mock; executeWithMeta: jest.Mock };
   let realtime: { emitToTrip: jest.Mock; emitToOrder: jest.Mock; emitToUser: jest.Mock };
   let notifications: { notifyManagers: jest.Mock };
 
@@ -60,7 +60,13 @@ describe('ManifestService – sự kiện realtime cho trang Chi tiết đơn (B
       manifestItem: { findUnique: jest.fn() },
       $transaction: jest.fn(async (work: any) => work(tx)),
     };
-    idempotency = { execute: jest.fn(async (_u, _o, _k, _p, work) => work(tx)) };
+    idempotency = {
+      execute: jest.fn(async (_u, _o, _k, _p, work) => work(tx)),
+      executeWithMeta: jest.fn(async (_u, _o, _k, _p, work) => ({
+        data: await work(tx),
+        replayed: false,
+      })),
+    };
     realtime = { emitToTrip: jest.fn(), emitToOrder: jest.fn(), emitToUser: jest.fn() };
     notifications = { notifyManagers: jest.fn().mockResolvedValue(undefined) };
 
@@ -111,12 +117,15 @@ describe('ManifestService – sự kiện realtime cho trang Chi tiết đơn (B
       expect(statusEvents()).toHaveLength(0);
     });
 
-    it('trả lại kết quả idempotency đã lưu: không gửi lại order:status_changed', async () => {
-      idempotency.execute.mockResolvedValueOnce({ tripId: TRIP_ID, manifestId: MANIFEST_ID, addedCount: 1, resourceVersion: 7, items: [] });
+    it('trả lại kết quả idempotency đã lưu: không gửi lại order:status_changed và manifest:updated', async () => {
+      const cached = { tripId: TRIP_ID, manifestId: MANIFEST_ID, addedCount: 1, resourceVersion: 7, items: [] };
+      idempotency.execute.mockResolvedValueOnce(cached);
+      idempotency.executeWithMeta.mockResolvedValueOnce({ data: cached, replayed: true });
 
       await service.addOrderToManifest(TRIP_ID, { orderId: ORDER_ID }, managerUser, IDEM_KEY);
 
       expect(statusEvents()).toHaveLength(0);
+      expect(realtime.emitToTrip).not.toHaveBeenCalled();
     });
   });
 
